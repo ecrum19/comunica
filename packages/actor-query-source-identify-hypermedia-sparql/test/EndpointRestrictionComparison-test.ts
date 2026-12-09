@@ -32,6 +32,19 @@ describe('EndpointRestrictionComparison', () => {
         .toEqual([]);
     });
 
+    it('compares allowed request methods regardless of their order', () => {
+      const methods: IEndpointRestriction = {
+        type: 'requestMethod',
+        allowedRequestMethods: [ 'get', 'urlEncodedPost' ],
+      };
+      const reordered: IEndpointRestriction = { ...methods, allowedRequestMethods: [ 'urlEncodedPost', 'get' ]};
+      expect(getEndpointRestrictionDifferences(methods, reordered)).toEqual([]);
+      const getOnly: IEndpointRestriction = { ...methods, allowedRequestMethods: [ 'get' ]};
+      expect(getEndpointRestrictionDifferences(methods, getOnly)).toEqual([
+        { field: 'allowedRequestMethods', provided: [ 'get', 'urlEncodedPost' ], advertised: [ 'get' ]},
+      ]);
+    });
+
     it('considers restrictions strictly enforced unless they are advisory', () => {
       expect(getEndpointRestrictionDifferences(rate, { ...rate, hardRestriction: true })).toEqual([]);
       expect(getEndpointRestrictionDifferences(rate, { ...rate, hardRestriction: false })).toEqual([

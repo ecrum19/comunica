@@ -11,6 +11,7 @@ import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type {
   EndpointIdentificationFormat,
+  EndpointRequestMethod,
   EndpointRestrictionEnforcement,
   EndpointRestrictionType,
   IActionContext,
@@ -27,6 +28,7 @@ const IDENTIFICATION_FORMATS = new Set<string>([
   ...Object.values(ActorRdfMetadataExtractVord.IDENTIFICATION_FORMATS),
   'other',
 ]);
+const REQUEST_METHODS = new Set<string>([ ...Object.values(ActorRdfMetadataExtractVord.REQUEST_METHODS), 'other' ]);
 
 // The values of the endpointRestrictionsMode context entry.
 const MODES = new Set<string>([ 'replace', 'compare', 'provided-only' ]);
@@ -51,6 +53,7 @@ const FIELDS = [
   'penaltyDuration',
   'identificationHeader',
   'identificationFormat',
+  'allowedRequestMethods',
 ];
 
 /**
@@ -199,6 +202,9 @@ export class ActorContextPreprocessEndpointRestrictions extends ActorContextPrep
         case 'identificationFormat':
           restriction[field] = ActorContextPreprocessEndpointRestrictions.parseIdentificationFormat(value, fieldName);
           break;
+        case 'allowedRequestMethods':
+          restriction[field] = ActorContextPreprocessEndpointRestrictions.parseRequestMethods(value, fieldName);
+          break;
         case 'enforcement':
           restriction[field] = ActorContextPreprocessEndpointRestrictions.parseEnforcement(value, fieldName);
           break;
@@ -234,6 +240,9 @@ export class ActorContextPreprocessEndpointRestrictions extends ActorContextPrep
     }
     if (type === 'identification' && (!restriction.identificationHeader || !restriction.identificationFormat)) {
       throw new Error(`${name} needs an identificationHeader, such as 'from', and an identificationFormat, such as 'email'`);
+    }
+    if (type === 'requestMethod' && !restriction.allowedRequestMethods) {
+      throw new Error(`${name} needs allowedRequestMethods, such as ['get']`);
     }
 
     return { type, ...restriction };
@@ -273,6 +282,32 @@ export class ActorContextPreprocessEndpointRestrictions extends ActorContextPrep
       throw new Error(`${name} must be one of ${[ ...IDENTIFICATION_FORMATS ].join(', ')}, or a VoRD identification format such as 'vord:EmailAddress'`);
     }
     return format;
+  }
+
+  /**
+   * Parse the ways of sending a query that an endpoint accepts,
+   * each given as a name or as a VoRD request method.
+   * @param value A non-empty list of `get`, `urlEncodedPost`, `directPost` or `other`, or of VoRD request methods.
+   * @param name The name of the field, for errors.
+   */
+  public static parseRequestMethods(value: unknown, name: string): EndpointRequestMethod[] {
+    if (!Array.isArray(value) || value.length === 0) {
+      throw new TypeError(`${name} must be a non-empty list, such as ['get']`);
+    }
+    const methods: EndpointRequestMethod[] = [];
+    for (const element of value) {
+      const string = ActorContextPreprocessEndpointRestrictions.parseString(element, name);
+      const method = REQUEST_METHODS.has(string) ?
+        <EndpointRequestMethod> string :
+        ActorRdfMetadataExtractVord.REQUEST_METHODS[ActorContextPreprocessEndpointRestrictions.expandIri(string)];
+      if (!method) {
+        throw new Error(`${name} must contain only ${[ ...REQUEST_METHODS ].join(', ')}, or VoRD request methods such as 'vord:QueryViaGet'`);
+      }
+      if (!methods.includes(method)) {
+        methods.push(method);
+      }
+    }
+    return methods;
   }
 
   /**

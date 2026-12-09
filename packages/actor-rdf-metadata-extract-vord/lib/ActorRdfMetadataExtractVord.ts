@@ -8,6 +8,7 @@ import type { IActorTest, TestResult } from '@comunica/core';
 import { passTestVoid } from '@comunica/core';
 import type {
   EndpointIdentificationFormat,
+  EndpointRequestMethod,
   EndpointRestrictionEnforcement,
   EndpointRestrictionType,
   IEndpointRestriction,
@@ -33,6 +34,7 @@ export class ActorRdfMetadataExtractVord extends ActorRdfMetadataExtract {
     [`${VORD}ConcurrentRequestsRestriction`]: 'concurrentRequests',
     [`${VORD}ResponseTimeRestriction`]: 'responseTime',
     [`${VORD}IdentificationRestriction`]: 'identification',
+    [`${VORD}RequestMethodRestriction`]: 'requestMethod',
   };
 
   public static readonly METRIC_TYPES: Record<string, EndpointRestrictionType> = {
@@ -56,6 +58,12 @@ export class ActorRdfMetadataExtractVord extends ActorRdfMetadataExtract {
   public static readonly IDENTIFICATION_FORMATS: Record<string, EndpointIdentificationFormat> = {
     [`${VORD}EmailAddress`]: 'email',
     [`${VORD}ProductWithContact`]: 'productWithContact',
+  };
+
+  public static readonly REQUEST_METHODS: Record<string, EndpointRequestMethod> = {
+    [`${VORD}QueryViaGet`]: 'get',
+    [`${VORD}QueryViaUrlEncodedPost`]: 'urlEncodedPost',
+    [`${VORD}QueryViaDirectPost`]: 'directPost',
   };
 
   public static readonly DAY_MILLISECONDS = 24 * 60 * 60 * 1_000;
@@ -211,6 +219,14 @@ export class ActorRdfMetadataExtractVord extends ActorRdfMetadataExtract {
         case `${VORD}identificationFormat`:
           restriction.identificationFormat = ActorRdfMetadataExtractVord.IDENTIFICATION_FORMATS[value] ?? 'other';
           break;
+        case `${VORD}allowedRequestMethod`: {
+          const method = ActorRdfMetadataExtractVord.REQUEST_METHODS[value] ?? 'other';
+          restriction.allowedRequestMethods ??= [];
+          if (!restriction.allowedRequestMethods.includes(method)) {
+            restriction.allowedRequestMethods.push(method);
+          }
+          break;
+        }
       }
     }
 

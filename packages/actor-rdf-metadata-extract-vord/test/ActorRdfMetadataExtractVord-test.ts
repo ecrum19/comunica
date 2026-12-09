@@ -269,6 +269,7 @@ describe('ActorRdfMetadataExtractVord', () => {
       [ 'ConcurrentRequestsRestriction', 'concurrentRequests' ],
       [ 'ResponseTimeRestriction', 'responseTime' ],
       [ 'IdentificationRestriction', 'identification' ],
+      [ 'RequestMethodRestriction', 'requestMethod' ],
     ])('should map class %s to type %s', (className, type) => {
       expect(ActorRdfMetadataExtractVord.parseRestriction([
         DF.quad(restriction, RDF_TYPE, vord(className)),
@@ -353,6 +354,29 @@ describe('ActorRdfMetadataExtractVord', () => {
         DF.quad(restriction, vord('identificationHeader'), DF.literal('X-Api-Key')),
         DF.quad(restriction, vord('identificationFormat'), DF.namedNode('https://example.org/ApiKey')),
       ])).toEqual({ type: 'identification', identificationHeader: 'x-api-key', identificationFormat: 'other' });
+    });
+
+    it('should parse request method restrictions', () => {
+      expect(ActorRdfMetadataExtractVord.parseRestriction([
+        DF.quad(restriction, RDF_TYPE, vord('RequestMethodRestriction')),
+        DF.quad(restriction, vord('allowedRequestMethod'), vord('QueryViaGet')),
+        DF.quad(restriction, vord('allowedRequestMethod'), vord('QueryViaUrlEncodedPost')),
+        DF.quad(restriction, vord('allowedRequestMethod'), vord('QueryViaDirectPost')),
+        DF.quad(restriction, vord('returnsStatusCode'), typed('403', 'integer')),
+      ])).toEqual({
+        type: 'requestMethod',
+        allowedRequestMethods: [ 'get', 'urlEncodedPost', 'directPost' ],
+        returnsStatusCode: 403,
+      });
+    });
+
+    it('should map unknown request methods to other, once', () => {
+      expect(ActorRdfMetadataExtractVord.parseRestriction([
+        DF.quad(restriction, RDF_TYPE, vord('RequestMethodRestriction')),
+        DF.quad(restriction, vord('allowedRequestMethod'), vord('QueryViaGet')),
+        DF.quad(restriction, vord('allowedRequestMethod'), DF.namedNode('https://example.org/QueryViaQuery')),
+        DF.quad(restriction, vord('allowedRequestMethod'), DF.namedNode('https://example.org/QueryViaWebSocket')),
+      ])).toEqual({ type: 'requestMethod', allowedRequestMethods: [ 'get', 'other' ]});
     });
 
     it('should keep explicit windows for daily request counts', () => {

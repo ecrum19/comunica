@@ -446,3 +446,77 @@ describe('System test: QuerySparql with endpoints that require identification or
     }
   });
 });
+
+describe('System test: QuerySparql with an endpoint that only accepts queries with GET', () => {
+  // Long enough to be sent with POST by default, as its GET URL would be longer than 600 characters.
+  const query = `SELECT ?o WHERE { <http://example.org/${'s'.repeat(600)}> <http://example.org/p> ?o }`;
+  let engine: QueryEngine;
+
+  beforeAll(() => {
+    engine = new QueryEngine();
+  });
+
+  /**
+   * Create a fetch function for an endpoint that refuses POST requests with 403, as Bgee's endpoint does.
+   * @param serviceDescription A Turtle service description.
+   * @param methods An array in which the methods of the received queries are stored.
+   */
+  function createGetOnlyFetch(serviceDescription: string, methods: string[]): typeof fetch {
+    const endpointFetch = createEndpointFetch(serviceDescription, 2, 10, []);
+    return async(input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        methods.push('POST');
+        return new Response('<html>Forbidden</html>', { status: 403, headers: { 'Content-Type': 'text/html' }});
+      }
+      if (new URL(input instanceof Request ? input.url : String(input)).searchParams.has('query')) {
+        methods.push('GET');
+      }
+      return endpointFetch(input, init);
+    };
+  }
+
+  it('sends long queries with GET if the endpoint advertises that it only accepts GET', async() => {
+    const endpoint = 'http://get-only.example.org/sparql';
+    const methods: string[] = [];
+    const bindings = await (await engine.queryBindings(query, {
+      sources: [ endpoint ],
+      fetch: createGetOnlyFetch(createServiceDescription(endpoint, `;
+  vord:hasRestriction <#getOnly> .
+
+<#getOnly> a vord:Restriction, vord:RequestMethodRestriction ;
+  vord:allowedRequestMethod vord:QueryViaGet ;
+  vord:enforcement vord:RejectRequest ;
+  vord:returnsStatusCode "403"^^xsd:integer ;
+  vord:hardRestriction true `), methods),
+    })).toArray();
+
+    expect(bindings).toHaveLength(2);
+    expect(methods.length).toBeGreaterThan(0);
+    expect(methods.every(method => method === 'GET')).toBe(true);
+  });
+
+  it('sends long queries with GET if the user provides that the endpoint only accepts GET', async() => {
+    const endpoint = 'http://get-only-provided.example.org/sparql';
+    const methods: string[] = [];
+    const bindings = await (await engine.queryBindings(query, {
+      sources: [ endpoint ],
+      fetch: createGetOnlyFetch(createServiceDescription(endpoint, ''), methods),
+      endpointRestrictions: { [endpoint]: [{ type: 'requestMethod', allowedRequestMethods: [ 'vord:QueryViaGet' ]}]},
+    })).toArray();
+
+    expect(bindings).toHaveLength(2);
+    expect(methods.length).toBeGreaterThan(0);
+    expect(methods.every(method => method === 'GET')).toBe(true);
+  });
+
+  it('sends long queries with POST, which the endpoint refuses, without a restriction', async() => {
+    const endpoint = 'http://get-only-unknown.example.org/sparql';
+    const methods: string[] = [];
+    await expect(engine.queryBindings(query, {
+      sources: [ endpoint ],
+      fetch: createGetOnlyFetch(createServiceDescription(endpoint, ''), methods),
+      httpRetryCount: 0,
+    }).then(result => result.toArray())).rejects.toThrow('403');
+    expect(methods[0]).toBe('POST');
+  });
+});

@@ -21,6 +21,7 @@ const COMPARED_FIELDS: (keyof IEndpointRestriction)[] = [
   'penaltyDuration',
   'identificationHeader',
   'identificationFormat',
+  'allowedRequestMethods',
 ];
 
 /**
@@ -64,6 +65,18 @@ export interface IEndpointRestrictionDifference {
 }
 
 /**
+ * A value of a restriction field in a form that can be compared with ===.
+ * Lists, such as the allowed request methods, are compared regardless of their order.
+ * @param value A field value.
+ */
+function comparable(value: unknown): unknown {
+  if (!Array.isArray(value)) {
+    return value;
+  }
+  return [ ...value ].map(String).sort((left, right) => left.localeCompare(right)).join(' ');
+}
+
+/**
  * Determine the fields in which two restrictions of the same type differ.
  * Fields that only one of them specifies are not compared, as an unspecified value does not contradict a specified one.
  * Restrictions are strictly enforced unless hardRestriction is false.
@@ -78,7 +91,8 @@ export function getEndpointRestrictionDifferences(
   for (const field of COMPARED_FIELDS) {
     const providedValue = field === 'hardRestriction' ? provided.hardRestriction ?? true : provided[field];
     const advertisedValue = field === 'hardRestriction' ? advertised.hardRestriction ?? true : advertised[field];
-    if (providedValue !== undefined && advertisedValue !== undefined && providedValue !== advertisedValue) {
+    if (providedValue !== undefined && advertisedValue !== undefined &&
+      comparable(providedValue) !== comparable(advertisedValue)) {
       differences.push({ field, provided: providedValue, advertised: advertisedValue });
     }
   }

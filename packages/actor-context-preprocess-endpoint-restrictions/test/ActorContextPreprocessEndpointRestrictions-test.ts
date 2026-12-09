@@ -329,6 +329,25 @@ describe('ActorContextPreprocessEndpointRestrictions', () => {
       });
     });
 
+    it('should parse request method restrictions', async() => {
+      await expect(resolveRestriction({
+        type: 'vord:RequestMethodRestriction',
+        allowedRequestMethods: [ 'vord:QueryViaGet', 'get', 'https://w3id.org/vord#QueryViaDirectPost' ],
+        returnsStatusCode: 403,
+      })).resolves.toEqual({
+        type: 'requestMethod',
+        allowedRequestMethods: [ 'get', 'directPost' ],
+        returnsStatusCode: 403,
+      });
+      await expect(resolveRestriction({
+        type: 'requestMethod',
+        allowedRequestMethods: [ 'urlEncodedPost', 'other' ],
+      })).resolves.toEqual({
+        type: 'requestMethod',
+        allowedRequestMethods: [ 'urlEncodedPost', 'other' ],
+      });
+    });
+
     it('should parse usage budgets with penalties', async() => {
       await expect(resolveRestriction({
         metric: 'vord:costUnitsPerWindow',
@@ -361,7 +380,7 @@ describe('ActorContextPreprocessEndpointRestrictions', () => {
       [
         'with an unknown field',
         { type: 'rate', maxValue: 10, windowDuration: 1_000, windowduration: 1_000 },
-        `Restriction 0 of http://example.org/sparql has an unknown field 'windowduration'. Known fields are: type, metric, maxValue, minValue, burstValue, unit, windowDuration, retryAfterHint, returnsStatusCode, httpSignalHeader, scope, enforcement, hardRestriction, costModel, penaltyThreshold, penaltyDuration, identificationHeader, identificationFormat`,
+        `Restriction 0 of http://example.org/sparql has an unknown field 'windowduration'. Known fields are: type, metric, maxValue, minValue, burstValue, unit, windowDuration, retryAfterHint, returnsStatusCode, httpSignalHeader, scope, enforcement, hardRestriction, costModel, penaltyThreshold, penaltyDuration, identificationHeader, identificationFormat, allowedRequestMethods`,
       ],
       [
         'without type or metric',
@@ -376,7 +395,7 @@ describe('ActorContextPreprocessEndpointRestrictions', () => {
       [
         'with an unknown type',
         { type: 'speed', maxValue: 10 },
-        `The type of restriction 0 of http://example.org/sparql must be one of rate, quota, resultSize, costModel, serverLoad, concurrentRequests, responseTime, identification, other, or a VoRD restriction class such as 'vord:RateRestriction'`,
+        `The type of restriction 0 of http://example.org/sparql must be one of rate, quota, resultSize, costModel, serverLoad, concurrentRequests, responseTime, identification, requestMethod, other, or a VoRD restriction class such as 'vord:RateRestriction'`,
       ],
       [
         'with an unknown enforcement mode',
@@ -477,6 +496,31 @@ describe('ActorContextPreprocessEndpointRestrictions', () => {
         'that requires identification without a format',
         { type: 'identification', identificationHeader: 'From' },
         `Restriction 0 of http://example.org/sparql needs an identificationHeader, such as 'from', and an identificationFormat`,
+      ],
+      [
+        'that restricts request methods without methods',
+        { type: 'requestMethod' },
+        `Restriction 0 of http://example.org/sparql needs allowedRequestMethods, such as ['get']`,
+      ],
+      [
+        'with request methods that are not a list',
+        { type: 'requestMethod', allowedRequestMethods: 'get' },
+        `The allowedRequestMethods of restriction 0 of http://example.org/sparql must be a non-empty list, such as ['get']`,
+      ],
+      [
+        'with an empty list of request methods',
+        { type: 'requestMethod', allowedRequestMethods: []},
+        `The allowedRequestMethods of restriction 0 of http://example.org/sparql must be a non-empty list, such as ['get']`,
+      ],
+      [
+        'with a request method that is not a string',
+        { type: 'requestMethod', allowedRequestMethods: [ 1 ]},
+        `The allowedRequestMethods of restriction 0 of http://example.org/sparql must be a string`,
+      ],
+      [
+        'with an unknown request method',
+        { type: 'requestMethod', allowedRequestMethods: [ 'get', 'QUERY' ]},
+        `The allowedRequestMethods of restriction 0 of http://example.org/sparql must contain only get, urlEncodedPost, directPost, other, or VoRD request methods such as 'vord:QueryViaGet'`,
       ],
     ])('should reject a restriction %s', async(_name, restriction, message) => {
       await expect(resolveRestriction(restriction)).rejects.toThrow(message);

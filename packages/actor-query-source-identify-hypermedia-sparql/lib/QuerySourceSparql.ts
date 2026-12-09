@@ -6,6 +6,7 @@ import type {
   Bindings,
   BindingsStream,
   ComunicaDataFactory,
+  EndpointRequestMethod,
   FragmentSelectorShape,
   IActionContext,
   IDataset,
@@ -34,6 +35,29 @@ import { SparqlEndpointFetcher } from 'fetch-sparql-endpoint';
 import { LRUCache } from 'lru-cache';
 import { uniqTerms } from 'rdf-terms';
 import type { BindMethod } from './ActorQuerySourceIdentifyHypermediaSparql';
+
+/**
+ * The HTTP method with which queries are sent to an endpoint.
+ */
+export type QueryRequestMethod = 'GET' | 'POST' | 'QUERY';
+
+/**
+ * How queries are sent to an endpoint, as options of the SPARQL endpoint fetcher.
+ */
+export interface IQueryRequestOptions {
+  /**
+   * The HTTP method.
+   */
+  method: QueryRequestMethod;
+  /**
+   * If POST requests carry the query as their body (application/sparql-query), instead of URL-encoded.
+   */
+  directPost: boolean;
+  /**
+   * The URL length below which queries are sent with GET instead of POST.
+   */
+  forceGetIfUrlLengthBelow: number;
+}
 
 export class QuerySourceSparql implements IQuerySource {
   /**
@@ -105,19 +129,36 @@ export class QuerySourceSparql implements IQuerySource {
 
     // Endpoints advertise support for the HTTP QUERY method (RFC 10008) via the Accept-Query header,
     // which lets us send the query in the request body without the side effects of a POST.
-    let method: 'GET' | 'POST' | 'QUERY' = 'POST';
+    let method: QueryRequestMethod = 'POST';
     if (forceHttpGet) {
       method = 'GET';
     } else if (metadata.queryAccepted?.includes(QuerySourceSparql.MEDIATYPE_SPARQL_QUERY)) {
       method = 'QUERY';
     }
 
-    this.endpointFetcher = new SparqlEndpointFetcher({
+    // Endpoints may accept only some ways of sending a query, as their request method restrictions say.
+    // These are respected regardless of restrictionAwarePlanning: they decide whether requests are accepted at all.
+    const preferredRequestOptions: IQueryRequestOptions = {
       method,
+      directPost: Boolean(metadata.postAccepted &&
+        !metadata.postAccepted.includes('application/x-www-form-urlencoded')),
+      forceGetIfUrlLengthBelow,
+    };
+    const requestOptions = QuerySourceSparql
+      .getQueryRequestOptions(metadata.restrictions ?? [], preferredRequestOptions);
+    if (requestOptions.method !== preferredRequestOptions.method ||
+      requestOptions.directPost !== preferredRequestOptions.directPost ||
+      requestOptions.forceGetIfUrlLengthBelow !== preferredRequestOptions.forceGetIfUrlLengthBelow) {
+      Actor.getContextLogger(context)?.info(`Sending queries to ${url} in a way that its request method restrictions allow`, {
+        preferred: preferredRequestOptions,
+        used: requestOptions,
+      });
+    }
+
+    this.endpointFetcher = new SparqlEndpointFetcher({
+      ...requestOptions,
       prefixVariableQuestionMark: true,
       dataFactory,
-      forceGetIfUrlLengthBelow,
-      directPost: metadata.postAccepted && !metadata.postAccepted.includes('application/x-www-form-urlencoded'),
       parseUnsupportedVersions,
     });
     this.cache = cacheSize > 0 ?
@@ -138,6 +179,48 @@ export class QuerySourceSparql implements IQuerySource {
         this.requestInterval = QuerySourceSparql.getRequestInterval(metadata.restrictions);
       }
     }
+  }
+
+  /**
+   * Determine how queries are sent to the endpoint, within the ways that its request method restrictions allow.
+   * The preferred way is kept if it is allowed. Otherwise, a POST of the other kind is preferred,
+   * and GET is used if neither kind of POST is allowed.
+   * Short queries are only sent with GET instead of POST if GET is allowed.
+   * If several restrictions apply, only the ways that all of them allow are used.
+   * @param restrictions The restrictions of the endpoint.
+   * @param preferred How queries are sent if the endpoint accepts every way.
+   * @return How queries are sent.
+   */
+  public static getQueryRequestOptions(
+    restrictions: IEndpointRestriction[],
+    preferred: IQueryRequestOptions,
+  ): IQueryRequestOptions {
+    let allowed: Set<EndpointRequestMethod> | undefined;
+    for (const restriction of restrictions) {
+      if (restriction.type === 'requestMethod' && restriction.allowedRequestMethods) {
+        const methods = new Set(restriction.allowedRequestMethods);
+        allowed = allowed ? new Set([ ...allowed ].filter(method => methods.has(method))) : methods;
+      }
+    }
+    // Without known allowed ways, such as for restrictions that only allow ways unknown to us, nothing changes.
+    if (!allowed || ![ ...allowed ].some(method => method !== 'other')) {
+      return preferred;
+    }
+
+    const get = allowed.has('get');
+    if (preferred.method === 'GET' && get) {
+      return preferred;
+    }
+    const forceGetIfUrlLengthBelow = get ? preferred.forceGetIfUrlLengthBelow : 0;
+    // HTTP QUERY is not one of the ways of the SPARQL protocol, so POST is used instead.
+    if (allowed.has(preferred.directPost ? 'directPost' : 'urlEncodedPost')) {
+      return { method: 'POST', directPost: preferred.directPost, forceGetIfUrlLengthBelow };
+    }
+    if (allowed.has(preferred.directPost ? 'urlEncodedPost' : 'directPost')) {
+      return { method: 'POST', directPost: !preferred.directPost, forceGetIfUrlLengthBelow };
+    }
+    // Neither kind of POST is allowed, so GET is.
+    return { ...preferred, method: 'GET' };
   }
 
   /**

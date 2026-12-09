@@ -1455,6 +1455,171 @@ describe('QuerySourceSparql', () => {
       });
     });
 
+    describe('when the endpoint restricts the ways of sending a query', () => {
+      const countQuery = 'SELECT ( COUNT( * ) AS ?count ) WHERE { <s> ?p <o> . }';
+      let operationIn: Algebra.Operation;
+
+      function getSource(
+        allowedRequestMethods: IEndpointRestriction['allowedRequestMethods'],
+        metadata: Record<string, any> = {},
+        forceGetIfUrlLengthBelow = 0,
+      ): QuerySourceSparql {
+        return new QuerySourceSparql(
+          url,
+          url,
+          ctx,
+          mediatorHttp,
+          mediatorQuerySerialize,
+          'values',
+          DF,
+          AF,
+          BF,
+          false,
+          64,
+          10,
+          true,
+          true,
+          forceGetIfUrlLengthBelow,
+          false,
+          { ...metadata, restrictions: [{ type: 'requestMethod', allowedRequestMethods }]},
+        );
+      }
+
+      beforeEach(() => {
+        Object.assign(logger, { info: jest.fn() });
+        operationIn = AF.createPattern(DF.namedNode('s'), DF.variable('p'), DF.namedNode('o'));
+      });
+
+      it('should send queries with GET to an endpoint that only accepts GET', async() => {
+        source = getSource([ 'get' ]);
+
+        await expect(source.queryBindings(operationIn, ctx).toArray()).resolves.toHaveLength(3);
+
+        expect(mediatorHttp.mediate).toHaveBeenCalledWith(expect.objectContaining({
+          input: `${url}?query=${encodeURIComponent(countQuery)}`,
+          init: expect.objectContaining({ method: 'GET' }),
+        }));
+        for (const [ action ] of mediatorHttp.mediate.mock.calls) {
+          expect(action.init.method).toBe('GET');
+        }
+        expect(logger.info).toHaveBeenCalledWith(
+          `Sending queries to ${url} in a way that its request method restrictions allow`,
+          {
+            preferred: { method: 'POST', directPost: false, forceGetIfUrlLengthBelow: 0 },
+            used: { method: 'GET', directPost: false, forceGetIfUrlLengthBelow: 0 },
+          },
+        );
+      });
+
+      it('should send queries as the body of a POST to an endpoint that only accepts that', async() => {
+        source = getSource([ 'directPost' ]);
+
+        await expect(source.queryBindings(operationIn, ctx).toArray()).resolves.toHaveLength(3);
+
+        expect(mediatorHttp.mediate).toHaveBeenCalledWith(expect.objectContaining({
+          input: url,
+          init: expect.objectContaining({ method: 'POST', body: countQuery }),
+        }));
+      });
+
+      it('should use URL-encoded POST instead of HTTP QUERY if only that is allowed', async() => {
+        source = getSource([ 'urlEncodedPost' ], { queryAccepted: [ 'application/sparql-query' ]});
+
+        await expect(source.queryBindings(operationIn, ctx).toArray()).resolves.toHaveLength(3);
+
+        expect(mediatorHttp.mediate).toHaveBeenCalledWith(expect.objectContaining({
+          input: url,
+          init: expect.objectContaining({ method: 'POST', body: new URLSearchParams({ query: countQuery }) }),
+        }));
+      });
+
+      it('should not send short queries with GET to an endpoint that does not accept GET', async() => {
+        source = getSource([ 'urlEncodedPost' ], {}, 1_000);
+
+        await expect(source.queryBindings(operationIn, ctx).toArray()).resolves.toHaveLength(3);
+
+        for (const [ action ] of mediatorHttp.mediate.mock.calls) {
+          expect(action.init.method).toBe('POST');
+        }
+        expect(logger.info).toHaveBeenCalledWith(expect.anything(), {
+          preferred: { method: 'POST', directPost: false, forceGetIfUrlLengthBelow: 1_000 },
+          used: { method: 'POST', directPost: false, forceGetIfUrlLengthBelow: 0 },
+        });
+      });
+
+      it('should not log anything if the preferred way is allowed', async() => {
+        source = getSource([ 'get', 'urlEncodedPost' ]);
+
+        await expect(source.queryBindings(operationIn, ctx).toArray()).resolves.toHaveLength(3);
+
+        expect(logger.info).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('getQueryRequestOptions', () => {
+      const urlEncodedPost = { method: <const> 'POST', directPost: false, forceGetIfUrlLengthBelow: 600 };
+      const directPost = { method: <const> 'POST', directPost: true, forceGetIfUrlLengthBelow: 600 };
+      const forcedGet = { method: <const> 'GET', directPost: false, forceGetIfUrlLengthBelow: 600 };
+      const query = { method: <const> 'QUERY', directPost: false, forceGetIfUrlLengthBelow: 600 };
+      const allowing = (...allowedRequestMethods: IEndpointRestriction['allowedRequestMethods'][]):
+      IEndpointRestriction[] => allowedRequestMethods
+        .map(methods => ({ type: 'requestMethod', allowedRequestMethods: methods }));
+
+      it('should keep the preferred way without request method restrictions', () => {
+        expect(QuerySourceSparql.getQueryRequestOptions([], urlEncodedPost)).toBe(urlEncodedPost);
+        expect(QuerySourceSparql.getQueryRequestOptions([
+          { type: 'rate', maxValue: 1, windowDuration: 1_000 },
+          { type: 'requestMethod' },
+        ], urlEncodedPost)).toBe(urlEncodedPost);
+      });
+
+      it('should keep the preferred way if no known way is allowed', () => {
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'other' ]), urlEncodedPost)).toBe(urlEncodedPost);
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'get' ], [ 'directPost' ]), urlEncodedPost))
+          .toBe(urlEncodedPost);
+      });
+
+      it('should keep the preferred way if it is allowed', () => {
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'get', 'urlEncodedPost' ]), urlEncodedPost))
+          .toEqual(urlEncodedPost);
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'get', 'directPost' ]), directPost))
+          .toEqual(directPost);
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'get' ]), forcedGet)).toBe(forcedGet);
+      });
+
+      it('should only send short queries with GET if GET is allowed', () => {
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'urlEncodedPost' ]), urlEncodedPost))
+          .toEqual({ ...urlEncodedPost, forceGetIfUrlLengthBelow: 0 });
+      });
+
+      it('should use the other kind of POST if only that is allowed', () => {
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'get', 'directPost' ]), urlEncodedPost))
+          .toEqual(directPost);
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'urlEncodedPost' ]), directPost))
+          .toEqual({ ...urlEncodedPost, forceGetIfUrlLengthBelow: 0 });
+      });
+
+      it('should use POST instead of a forced GET or HTTP QUERY that is not allowed', () => {
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'urlEncodedPost', 'other' ]), forcedGet))
+          .toEqual({ ...urlEncodedPost, forceGetIfUrlLengthBelow: 0 });
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'get', 'urlEncodedPost' ]), query))
+          .toEqual(urlEncodedPost);
+      });
+
+      it('should use GET if no kind of POST is allowed', () => {
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'get' ]), urlEncodedPost)).toEqual(forcedGet);
+        expect(QuerySourceSparql.getQueryRequestOptions(allowing([ 'get', 'other' ]), query))
+          .toEqual({ ...query, method: 'GET' });
+      });
+
+      it('should only use the ways that every restriction allows', () => {
+        expect(QuerySourceSparql.getQueryRequestOptions(
+          allowing([ 'get', 'urlEncodedPost' ], [ 'get', 'directPost' ]),
+          urlEncodedPost,
+        )).toEqual(forcedGet);
+      });
+    });
+
     describe('when queryAccepted is defined', () => {
       let getSource: (queryAccepted: string[], httpMediator?: any) => QuerySourceSparql;
       let operationIn: Algebra.Operation;

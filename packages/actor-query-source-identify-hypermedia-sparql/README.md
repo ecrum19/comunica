@@ -62,6 +62,7 @@ Provided restrictions replace the advertised ones of the same endpoint.
 If the `endpointRestrictionsMode` context entry is `compare`, this actor also compares them with the advertised ones,
 and logs whether they match (as info), partially match or do not match (as warnings); `compareEndpointRestrictions` does the comparison.
 This actor passes the restrictions of an endpoint to its requests, so that [`@comunica/actor-http-limit-restrictions`](https://github.com/comunica/comunica/tree/master/packages/actor-http-limit-restrictions) can respect them.
+Request method restrictions (`vord:RequestMethodRestriction`) decide how queries are sent to the endpoint, also if `restrictionAwarePlanning` is `false`, as other ways are refused: the preferred kind of POST if it is allowed, otherwise the other kind, otherwise GET (also for long queries and for endpoints that advertise HTTP QUERY). Short queries are only sent with GET (`forceGetIfUrlLengthBelow`) if GET is allowed, and `forceHttpGet` only applies if GET is allowed. `QuerySourceSparql.getQueryRequestOptions` makes this choice.
 
 ## Endpoint Server Header Report
 

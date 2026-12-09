@@ -11,6 +11,7 @@ export type EndpointRestrictionType =
   'concurrentRequests' |
   'responseTime' |
   'identification' |
+  'requestMethod' |
   'other';
 
 /**
@@ -33,6 +34,15 @@ export type EndpointRestrictionEnforcement =
  *   as in the User-Agent value 'ExampleBot/1.0 (https://example.org; bot@example.org)' (vord:ProductWithContact).
  */
 export type EndpointIdentificationFormat = 'email' | 'productWithContact' | 'other';
+
+/**
+ * A way of sending a query to an endpoint, corresponding to the request methods of the VoRD vocabulary,
+ * which are the ways of invoking the query operation of the SPARQL protocol:
+ * - `get`: the query in the query string of a GET request (vord:QueryViaGet);
+ * - `urlEncodedPost`: the query in a POST body of type application/x-www-form-urlencoded (vord:QueryViaUrlEncodedPost);
+ * - `directPost`: the query as a POST body of type application/sparql-query (vord:QueryViaDirectPost).
+ */
+export type EndpointRequestMethod = 'get' | 'urlEncodedPost' | 'directPost' | 'other';
 
 /**
  * Contact information with which the engine identifies itself to endpoints that require identification
@@ -128,6 +138,11 @@ export interface IEndpointRestriction {
    * For identification restrictions, the format of the identification.
    */
   identificationFormat?: EndpointIdentificationFormat;
+  /**
+   * For request method restrictions, every way of sending a query that the endpoint accepts.
+   * Queries sent in other ways are refused.
+   */
+  allowedRequestMethods?: EndpointRequestMethod[];
 }
 
 /**
@@ -139,12 +154,13 @@ export interface IEndpointRestriction {
  *   such as `PT1M`.
  * - `enforcement` may also be a VoRD enforcement mode, such as `vord:RejectRequest`.
  * - `identificationFormat` may also be a VoRD identification format, such as `vord:EmailAddress`.
+ * - `allowedRequestMethods` may also contain VoRD request methods, such as `vord:QueryViaGet`.
  * - IRIs of VoRD terms (`metric`, `unit`, `scope`, `costModel`) may use the `vord:` prefix.
  */
 export interface IEndpointRestrictionInput {
   /**
    * The kind of restriction: `rate`, `quota`, `resultSize`, `costModel`, `serverLoad`, `concurrentRequests`,
-   * `responseTime`, `identification` or `other`, or a VoRD restriction class.
+   * `responseTime`, `identification`, `requestMethod` or `other`, or a VoRD restriction class.
    */
   type?: string;
   metric?: string;
@@ -179,6 +195,10 @@ export interface IEndpointRestrictionInput {
    * `email`, `productWithContact` or `other`, or a VoRD identification format.
    */
   identificationFormat?: string;
+  /**
+   * Each `get`, `urlEncodedPost`, `directPost` or `other`, or a VoRD request method.
+   */
+  allowedRequestMethods?: string[];
 }
 
 /**

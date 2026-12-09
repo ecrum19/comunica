@@ -123,7 +123,7 @@ The fields correspond to the properties of `vord:Restriction` in the VoRD vocabu
 
 | Field | Value | VoRD property |
 |---|---|---|
-| `type` | `rate`, `quota`, `resultSize`, `concurrentRequests`, `responseTime`, `costModel`, `serverLoad`, `identification` or `other`, or a VoRD restriction class such as `vord:RateRestriction`. May be omitted if it follows from the `metric`. | `rdf:type` |
+| `type` | `rate`, `quota`, `resultSize`, `concurrentRequests`, `responseTime`, `costModel`, `serverLoad`, `identification`, `requestMethod` or `other`, or a VoRD restriction class such as `vord:RateRestriction`. May be omitted if it follows from the `metric`. | `rdf:type` |
 | `maxValue` | The limit, a number. See below for its meaning per type. | `vord:maxValue` |
 | `windowDuration` | The window in which a rate or quota is counted: a number of milliseconds, or an [xsd:duration](https://www.w3.org/TR/xmlschema11-2/#duration) such as `'PT1M'` (one minute) or `'P1D'` (one day). | `vord:windowDuration` |
 | `burstValue` | For rate and quota restrictions: the number of requests that may be sent in a short burst. For usage budgets: the number of cost units that may be spent at once. | `vord:burstValue` |
@@ -141,6 +141,7 @@ The fields correspond to the properties of `vord:Restriction` in the VoRD vocabu
 | `penaltyDuration` | How long the endpoint blocks the client: milliseconds, or an xsd:duration. | `vord:penaltyDuration` |
 | `identificationHeader` | For identification restrictions: the request header in which the client must identify, such as `'From'` or `'User-Agent'`. | `vord:identificationHeader` |
 | `identificationFormat` | For identification restrictions: `email` or `productWithContact`, or a VoRD identification format such as `vord:EmailAddress`. | `vord:identificationFormat` |
+| `allowedRequestMethods` | For request method restrictions: every way of sending a query that the endpoint accepts, as a list of `get`, `urlEncodedPost` and `directPost`, or of VoRD request methods such as `vord:QueryViaGet`. | `vord:allowedRequestMethod` |
 
 IRIs may use the `vord:` prefix (`https://w3id.org/vord#`).
 
@@ -155,6 +156,7 @@ Comunica acts on these types of restrictions:
 | `responseTime` | Evaluation time in **seconds** | If `enforcement` is `reject`, requests time out after this time. |
 | `costModel` with a `windowDuration` (usage budget) | Cost units per `windowDuration` | Each request reserves one unit and waits until the budget can pay for it; the remaining budget that the endpoint reports in `httpSignalHeader` corrects the estimate. |
 | `identification` | | Sends the `clientContact` context entry in `identificationHeader`, only to this endpoint. |
+| `requestMethod` | | Sends queries to this endpoint only in the ways of `allowedRequestMethods`: the preferred kind of POST if it is allowed, otherwise the other kind, otherwise GET. Short queries are only sent with GET instead of POST if GET is allowed. |
 | `costModel` without a window, `serverLoad`, `other` | | Nothing; they are only informative. |
 
 For `rate`, `quota`, `concurrentRequests` and usage budget restrictions, `returnsStatusCode` is added to the status codes that are retried (unless `penaltyThreshold` is 1),
@@ -170,7 +172,8 @@ Restriction objects are checked before the query is executed, and the query fail
 * the `type` is missing and does not follow from the `metric`;
 * a `rate`, `quota`, `concurrentRequests`, `resultSize` or `responseTime` restriction has no `maxValue` above 0;
 * a `rate` or `quota` restriction has no `windowDuration`;
-* an `identification` restriction has no `identificationHeader` or `identificationFormat`.
+* an `identification` restriction has no `identificationHeader` or `identificationFormat`;
+* a `requestMethod` restriction has no `allowedRequestMethods`, or one of them is unknown.
   A restriction with metric `vord:requestsPerDay` and no window gets a window of one day.
 
 ### VoRD descriptions
